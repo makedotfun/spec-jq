@@ -59,6 +59,23 @@ function decodeBase64(text) {
   return bytes;
 }
 
+/** The continuation bytes after the lead byte of the UTF-8 sequence `lead` starts, or 0 when it starts none. */
+function sequenceLength(lead) {
+  if (lead >= 0xc2 && lead <= 0xdf) return 1;
+  if (lead >= 0xe0 && lead <= 0xef) return 2;
+  if (lead >= 0xf0 && lead <= 0xf4) return 3;
+  return 0;
+}
+
+/** The code point of the `need`-byte sequence at `bytes[i ..]`, its continuations present, or -1 when it is none. */
+function sequenceCodePoint(bytes, i, need) {
+  let codePoint = bytes[i] & (need === 1 ? 0x1f : need === 2 ? 0x0f : 0x07);
+  for (let j = 1; j <= need; j += 1) codePoint = (codePoint << 6) | (bytes[i + j] & 0x3f);
+  const lowest = need === 1 ? 0x80 : need === 2 ? 0x800 : 0x10000;
+  if (codePoint < lowest || codePoint > 0x10ffff || (codePoint >= 0xd800 && codePoint <= 0xdfff)) return -1;
+  return codePoint;
+}
+
 /** `bytes` as text, each invalid UTF-8 sequence written as one U+FFFD (see the header). */
 function utf8Text(bytes) {
   let out = '';
@@ -70,35 +87,22 @@ function utf8Text(bytes) {
       i += 1;
       continue;
     }
-    const need = lead >= 0xc2 && lead <= 0xdf ? 1 : lead >= 0xe0 && lead <= 0xef ? 2 : lead >= 0xf0 && lead <= 0xf4 ? 3 : 0;
-    if (need === 0) {
+    const need = sequenceLength(lead);
+    if (need === 0 || i + 1 + need > bytes.length) {
+      // No sequence, or the string ends before the sequence does: one replacement over all bytes left of it.
       out += REPLACEMENT;
-      i += 1;
-      continue;
-    }
-    if (i + 1 + need > bytes.length) {
-      // The string ends before the sequence does: one replacement over all bytes left.
-      out += REPLACEMENT;
-      i = bytes.length;
+      i = need === 0 ? i + 1 : bytes.length;
       continue;
     }
     let seen = 0;
-    while (seen < need && i + 1 + seen < bytes.length && bytes[i + 1 + seen] >= 0x80 && bytes[i + 1 + seen] <= 0xbf) {
-      seen += 1;
-    }
+    while (seen < need && bytes[i + 1 + seen] >= 0x80 && bytes[i + 1 + seen] <= 0xbf) seen += 1;
     if (seen < need) {
       out += REPLACEMENT;
       i += 1 + seen;
       continue;
     }
-    let codePoint = lead & (need === 1 ? 0x1f : need === 2 ? 0x0f : 0x07);
-    for (let j = 1; j <= need; j += 1) codePoint = (codePoint << 6) | (bytes[i + j] & 0x3f);
-    const lowest = need === 1 ? 0x80 : need === 2 ? 0x800 : 0x10000;
-    if (codePoint < lowest || codePoint > 0x10ffff || (codePoint >= 0xd800 && codePoint <= 0xdfff)) {
-      out += REPLACEMENT;
-    } else {
-      out += String.fromCodePoint(codePoint);
-    }
+    const codePoint = sequenceCodePoint(bytes, i, need);
+    out += codePoint < 0 ? REPLACEMENT : String.fromCodePoint(codePoint);
     i += 1 + need;
   }
   return out;
