@@ -1,14 +1,15 @@
-// L39-with-entries (claim group G02-entries): the builtin with_entries(f). Its row is in DESIGN.md "Leaves". The
-// seed's stub: everything it registers throws this leaf's not-implemented JqError; the leaf's pull request replaces
-// it whole.
+// G02-entries: map a filter over entries, then rebuild the object.
 
-import { notImplemented } from '../core/errors.js';
+import { evaluate } from '../core/eval.js';
 import { defineBuiltin } from '../core/registry.js';
+import { fromEntries, toEntries } from './entries.js';
 
-const LEAF = 'L39-with-entries';
-// A gen-form stub: it raises on its first step, before any argument runs, so no case passes on it vacuously.
-function* stub() {
-  yield notImplemented(LEAF);
+function* withEntries(input, [filter]) {
+  const pairs = [];
+  for (const pair of toEntries(input)) {
+    for (const result of evaluate(filter.node, pair, filter.env)) pairs.push(result);
+  }
+  yield fromEntries(pairs);
 }
 
-defineBuiltin({ name: 'with_entries', arity: 1, gen: stub });
+defineBuiltin({ name: 'with_entries', arity: 1, gen: withEntries });
