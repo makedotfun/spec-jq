@@ -1,205 +1,198 @@
-// L70-regex: test/1, test/2, match/1, match/2, and exported matches(input, regex, flags, testOnly).
+// L70-regex: the builtins test and match over the Oniguruma subset jq's manual documents: flags g, i, x, n, s, m, l
+// and p; offsets and lengths in code points. JavaScript's RegExp is the engine; `translate` prepares the pattern.
 
 import { JqError } from '../core/errors.js';
 import { evaluate } from '../core/eval.js';
-import { typeError } from '../core/messages.js';
+import { describe } from '../core/messages.js';
+import { typeOf } from '../core/value.js';
 import { defineBuiltin } from '../core/registry.js';
-import { newObject, typeOf } from '../core/value.js';
-import { buildRegExp, splitTopAlternatives, translatePattern } from './regex/compile.js';
+import { compile } from './regex/translate.js';
 
-function parseFlags(flags) {
-  if (flags === null) {
-    return { global: false, ignoreCase: false, dotAll: false, ignoreEmpty: false, extended: false, longest: false };
-  }
-  if (typeof flags !== 'string') throw typeError(flags, 'is not a string');
-  const opts = { global: false, ignoreCase: false, dotAll: false, ignoreEmpty: false, extended: false, longest: false };
-  for (let i = 0; i < flags.length; i += 1) {
-    const ch = flags[i];
-    if (ch === 'g') opts.global = true;
-    else if (ch === 'i') opts.ignoreCase = true;
-    else if (ch === 'm') opts.dotAll = true;
-    else if (ch === 'p') opts.dotAll = true;
-    else if (ch === 'n') opts.ignoreEmpty = true;
-    else if (ch === 'x') opts.extended = true;
-    else if (ch === 'l') opts.longest = true;
-    else if (ch !== 's') throw new JqError(`${flags} is not a valid modifier string`);
-  }
-  return opts;
+const VALID_FLAGS = 'gixnsmpl';
+
+// --- messages (jq-1.8.2's own wording) ------------------------------------------------------------------------------
+
+function cannotMatch(value) {
+  return new JqError(`${describe(value)} cannot be matched, as it is not a string`);
 }
 
-function buildOffsetMap(str) {
-  const map = new Int32Array(str.length + 1);
-  let cp = 0;
-  let i = 0;
-  while (i < str.length) {
-    map[i] = cp;
-    if (str.codePointAt(i) > 0xffff) {
-      map[i + 1] = cp;
-      i += 2;
-    } else {
-      i += 1;
-    }
-    cp += 1;
+function isNotString(value) {
+  return new JqError(`${describe(value)} is not a string`);
+}
+
+function notStringOrArray(value) {
+  return new JqError(`${typeOf(value)} not a string or array`);
+}
+
+function modifierString(flags) {
+  for (const letter of flags) {
+    if (!VALID_FLAGS.includes(letter)) throw new JqError(`${letter} is not a valid modifier string`);
   }
-  map[str.length] = cp;
+  return flags;
+}
+
+// --- matching -------------------------------------------------------------------------------------------------------
+
+function advance(text, at) {
+  let next = at + 1;
+  if (next < text.length && (text.charCodeAt(next) & 0xfc00) === 0xdc00 && (text.charCodeAt(next - 1) & 0xfc00) === 0xd800) next += 1;
+  return next;
+}
+
+function pointMap(text) {
+  const map = new Array(text.length + 1);
+  let point = 0;
+  for (let i = 0; i < text.length; i++) {
+    map[i] = point;
+    const low = (text.charCodeAt(i) & 0xfc00) === 0xdc00;
+    const high = i > 0 && (text.charCodeAt(i - 1) & 0xfc00) === 0xd800;
+    if (!(low && high)) point += 1;
+  }
+  map[text.length] = point;
   return map;
 }
 
-function buildMatchObject(m, offsetMap, groupNames, groupOffset) {
-  const [startU, endU] = m.indices[0];
-  const offset = offsetMap[startU];
-  const length = offsetMap[endU] - offset;
-  const captures = [];
-  for (let i = 0; i < groupNames.length; i += 1) {
-    const cap = newObject();
-    const localIdx = i - groupOffset + 1;
-    const span = localIdx >= 1 && localIdx < m.indices.length ? m.indices[localIdx] : undefined;
-    if (span === undefined) {
-      cap.offset = -1;
-      cap.string = null;
-      cap.length = 0;
-      cap.name = groupNames[i];
-    } else {
-      const cOff = offsetMap[span[0]];
-      cap.offset = cOff;
-      cap.length = offsetMap[span[1]] - cOff;
-      cap.string = m[localIdx];
-      cap.name = groupNames[i];
-    }
-    captures.push(cap);
-  }
-  const obj = newObject();
-  obj.offset = offset;
-  obj.length = length;
-  obj.string = m[0];
-  obj.captures = captures;
-  return obj;
+function boundaryAt(text, s) {
+  return s === 0 || (text.charCodeAt(s) & 0xfc00) !== 0xdc00 || (text.charCodeAt(s - 1) & 0xfc00) !== 0xd800;
 }
 
-function stepChar(str, pos) {
-  if (pos >= str.length) return pos + 1;
-  return pos + (str.codePointAt(pos) > 0xffff ? 2 : 1);
-}
-
-function countCaptures(src) {
-  let count = 0;
-  let inClass = false;
-  for (let i = 0; i < src.length; i += 1) {
-    const ch = src[i];
-    if (ch === '\\') i += 1;
-    else if (inClass) { if (ch === ']') inClass = false; }
-    else if (ch === '[') inClass = true;
-    else if (ch === '(' && src[i + 1] !== '?') count += 1;
-  }
-  return count;
-}
-
-function findGlobalLongest(alts, input, fromPos, ignoreEmpty) {
+function longestOver(compiled, text, from) {
+  const at = new RegExp(compiled.source, `${compiled.jsFlags}yd`);
+  const exact = new RegExp(`^(?:${compiled.source})$`, compiled.jsFlags + 'd');
   let best = null;
-  let bestLen = -1;
-  let bestGroupOffset = 0;
-  let pos = fromPos;
-  while (pos <= input.length) {
-    for (const alt of alts) {
-      alt.re.lastIndex = pos;
-      const m = alt.re.exec(input);
-      if (m === null) continue;
-      const len = m.indices[0][1] - m.indices[0][0];
-      if (ignoreEmpty && len === 0) continue;
-      if (len > bestLen) {
-        best = m;
-        bestLen = len;
-        bestGroupOffset = alt.groupOffset;
+  for (let s = from; s <= text.length; s++) {
+    if (!boundaryAt(text, s)) continue;
+    at.lastIndex = s;
+    if (!at.test(text)) continue;
+    let found = null;
+    for (let end = text.length; end > s; end--) {
+      if (!boundaryAt(text, end)) continue;
+      const slice = text.slice(s, end);
+      if (exact.test(slice)) {
+        found = { start: s, end, match: exact.exec(slice), base: s };
+        break;
       }
     }
-    pos = stepChar(input, pos);
+    if (found === null) found = { start: s, end: s, match: exact.exec(''), base: s };
+    if (best === null || found.end - found.start > best.end - best.start) best = found;
   }
-  return best === null ? null : { match: best, groupOffset: bestGroupOffset };
+  return best;
 }
 
-function execLongest(source, jsBase, input, opts, offsetMap, groupNames, testOnly) {
-  const parts = splitTopAlternatives(source);
-  const alts = [];
-  let gOff = 0;
-  for (const part of parts) {
-    alts.push({ re: buildRegExp(part, `${jsBase}y`), groupOffset: gOff });
-    gOff += countCaptures(part);
-  }
-  const out = [];
-  let pos = 0;
-  while (pos <= input.length) {
-    const found = findGlobalLongest(alts, input, pos, opts.ignoreEmpty);
-    if (found === null) break;
-    const { match: m, groupOffset } = found;
-    const [startU, endU] = m.indices[0];
-    if (testOnly) return true;
-    out.push(buildMatchObject(m, offsetMap, groupNames, groupOffset));
-    if (!opts.global) return out;
-    pos = endU === startU ? stepChar(input, endU) : endU;
-  }
-  return testOnly ? false : out;
+function simpleSource(compiled) {
+  return !/[\^$]|\\[bB]|\(\?<?[=!]/.test(compiled.source);
 }
 
-function execStandard(re, input, opts, offsetMap, groupNames, testOnly) {
-  const out = [];
-  let pos = 0;
-  while (pos <= input.length) {
-    re.lastIndex = pos;
-    const m = re.exec(input);
-    if (m === null) break;
-    const [startU, endU] = m.indices[0];
-    if (endU > startU || !opts.ignoreEmpty) {
-      if (testOnly) return true;
-      out.push(buildMatchObject(m, offsetMap, groupNames, 0));
-      if (!opts.global) return out;
-    }
-    pos = endU === startU ? stepChar(input, endU) : endU;
-  }
-  return testOnly ? false : out;
-}
-
-/** matches(input, regex, flags, testOnly): jq's `_match_impl`. */
-export function matches(input, regex, flags, testOnly) {
-  if (typeof input !== 'string') throw typeError(input, 'cannot be matched, as it is not a string');
-  if (typeof regex !== 'string') throw typeError(regex, 'is not a string');
-  const opts = parseFlags(flags);
-  const { source, groupNames } = translatePattern(regex, opts.extended);
-  const jsBase = `du${opts.ignoreCase ? 'i' : ''}${opts.dotAll ? 's' : ''}`;
-  const offsetMap = testOnly ? null : buildOffsetMap(input);
-  if (opts.longest) return execLongest(source, jsBase, input, opts, offsetMap, groupNames, testOnly);
-  const re = buildRegExp(source, `${jsBase}g`);
-  return execStandard(re, input, opts, offsetMap, groupNames, testOnly);
-}
-
-function unpackArg(val) {
-  if (typeof val === 'string') return [val, null];
-  if (Array.isArray(val) && val.length > 0) return [val[0], val.length > 1 ? val[1] : null];
-  throw new JqError(`${typeOf(val)} not a string or array`);
-}
-
-function* matchOneGen(input, [valArg]) {
-  for (const val of evaluate(valArg.node, input, valArg.env)) {
-    const [re, fl] = unpackArg(val);
-    yield* matches(input, re, fl, false);
-  }
-}
-
-function* matchTwoGen(input, [reArg, flArg]) {
-  for (const fl of evaluate(flArg.node, input, flArg.env)) {
-    for (const re of evaluate(reArg.node, input, reArg.env)) {
-      yield* matches(input, re, fl, false);
+function* rawMatches(text, compiled, letters, from = 0) {
+  if (letters.includes('l') && simpleSource(compiled)) {
+    let pos = from;
+    for (;;) {
+      const hit = longestOver(compiled, text, pos);
+      if (hit === null) return;
+      const span = { ...hit, text: text.slice(hit.start, hit.end) };
+      if (!(span.text === '' && letters.includes('n'))) yield span;
+      if (!letters.includes('g')) return;
+      pos = hit.end > hit.start ? hit.end : advance(text, hit.start);
+      if (pos > text.length) return;
     }
   }
+  let pos = from;
+  for (;;) {
+    compiled.regex.lastIndex = pos;
+    const m = compiled.regex.exec(text);
+    if (m === null) return;
+    const end = m.index + m[0].length;
+    const skip = m[0] === '' && letters.includes('n');
+    if (!skip) yield { start: m.index, end, text: m[0], match: m };
+    if (!letters.includes('g') && !skip) return;
+    pos = m[0] === '' ? advance(text, m.index) : end;
+    if (pos > text.length) return;
+  }
 }
 
-defineBuiltin({
-  name: 'test',
-  arity: 1,
-  fn: (input, val) => {
-    const [re, fl] = unpackArg(val);
-    return matches(input, re, fl, true);
-  },
-});
-defineBuiltin({ name: 'test', arity: 2, fn: (input, re, fl) => matches(input, re, fl, true) });
-defineBuiltin({ name: 'match', arity: 1, gen: matchOneGen });
-defineBuiltin({ name: 'match', arity: 2, gen: matchTwoGen });
+function captureOf(hit, index, map, names) {
+  const name = names[index] ?? null;
+  const base = hit.base ?? 0;
+  const group = hit.match === undefined ? undefined : hit.match.indices[index + 1];
+  if (group === undefined) return { offset: -1, length: 0, string: null, name };
+  const offset = map[group[0] + base];
+  return { offset, length: map[group[1] + base] - offset, string: hit.match[index + 1], name };
+}
+
+function matchObject(hit, map, compiled) {
+  const offset = map[hit.start];
+  const out = { offset, length: map[hit.end] - offset, string: hit.text, captures: [] };
+  const count = hit.match === undefined ? compiled.names.length : hit.match.length - 1;
+  for (let i = 0; i < count; i++) {
+    let cap = captureOf(hit, i, map, compiled.names);
+    const tail = compiled.tails[i];
+    if (tail !== undefined && (tail.mode === '*' || cap.string === null)) {
+      cap = { offset: map[hit.end], length: 0, string: '', name: cap.name };
+    }
+    out.captures.push(cap);
+  }
+  return out;
+}
+
+/**
+ * One binding of the builtins: the subject, then the pattern (a string, or the one-argument form's [pattern, flags]),
+ * then the flags. The type-level refusals run in jq's order: the pattern's kind, the subject, the pair's own checks.
+ */
+export function matches(input, pattern, flags, testOnly) {
+  if (typeof input !== 'string') throw cannotMatch(input);
+  let pat = pattern;
+  let fl = flags;
+  if (Array.isArray(pattern)) {
+    if (typeof pattern[0] !== 'string') throw isNotString(pattern[0]);
+    pat = pattern[0];
+    fl = pattern.length > 1 ? pattern[1] : null;
+  }
+  if (fl !== null && fl !== undefined && typeof fl !== 'string') throw isNotString(fl);
+  const letters = fl === null || fl === undefined ? '' : modifierString(fl);
+  const compiled = compile(pat, letters);
+  if (testOnly) {
+    for (const hit of rawMatches(input, compiled, letters)) return hit.text !== '' || !letters.includes('n');
+    return false;
+  }
+  const map = pointMap(input);
+  const out = [];
+  for (const hit of rawMatches(input, compiled, letters)) out.push(matchObject(hit, map, compiled));
+  return out;
+}
+
+// --- the builtins ---------------------------------------------------------------------------------------------------
+
+function* evalOne(input, argRefs, testOnly) {
+  const run = (ref) => (ref === undefined ? [] : [...evaluate(ref.node, input, ref.env)]);
+  const pats = run(argRefs[0]);
+  const two = argRefs[1] !== undefined;
+  const flagvals = two ? run(argRefs[1]) : [];
+  for (const raw of pats) {
+    if (Array.isArray(raw) ? raw.length === 0 : typeof raw !== 'string') throw notStringOrArray(raw);
+    if (typeof input !== 'string') throw cannotMatch(input);
+    if (!two) {
+      const out = matches(input, raw, null, testOnly);
+      if (Array.isArray(out)) yield* out;
+      else yield out;
+      continue;
+    }
+    if (Array.isArray(raw)) throw isNotString(raw);
+    for (const fv of flagvals) {
+      if (fv !== null && typeof fv !== 'string') throw isNotString(fv);
+      const out = matches(input, raw, fv, testOnly);
+      if (Array.isArray(out)) yield* out;
+      else yield out;
+    }
+  }
+}
+
+function testBuiltin(testOnly) {
+  return function* (input, argRefs) {
+    yield* evalOne(input, argRefs, testOnly);
+  };
+}
+
+defineBuiltin({ name: 'test', arity: 1, gen: testBuiltin(true) });
+defineBuiltin({ name: 'test', arity: 2, gen: testBuiltin(true) });
+defineBuiltin({ name: 'match', arity: 1, gen: testBuiltin(false) });
+defineBuiltin({ name: 'match', arity: 2, gen: testBuiltin(false) });
