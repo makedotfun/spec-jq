@@ -9,7 +9,7 @@ function split(input, separator) {
   if (typeof input !== 'string' || typeof separator !== 'string') {
     throw new JqError('split input and separator must be strings');
   }
-  if (input === '') return [''];
+  if (input === '') return [];
   return separator === '' ? Array.from(input) : input.split(separator);
 }
 

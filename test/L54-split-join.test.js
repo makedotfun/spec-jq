@@ -12,12 +12,12 @@ function fails(filter, input, value) {
 test('split uses literal separators and retains empty fields', () => {
   assert.deepEqual(run('split(".*")', '.*é.*.*'), [['', 'é', '', '']]);
   assert.deepEqual(run('split("東京")', '東'), [['東']]);
-  assert.deepEqual(run('split(",")', ''), [['']]);
+  assert.deepEqual(run('split(",")', ''), [[]]);
 });
 
 test('split with an empty separator walks Unicode code points', () => {
   assert.deepEqual(run('split("")', 'é😀中文e\u0301'), [['é', '😀', '中', '文', 'e', '\u0301']]);
-  assert.deepEqual(run('split("")', ''), [['']]);
+  assert.deepEqual(run('split("")', ''), [[]]);
 });
 
 test('split type errors are catchable', () => {

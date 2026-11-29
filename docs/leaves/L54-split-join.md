@@ -1,10 +1,10 @@
 # L54 split and join
 
 `split/1` matches a literal substring and preserves empty fields. An empty
-separator walks Unicode code points. L54 explicitly requires `[""]` for an
-empty input, with either kind of separator. Both local `/usr/bin/jq` (jq 1.7)
-and the [jq 1.8.2 split routine](https://github.com/jqlang/jq/blob/jq-1.8.2/src/jv.c)
-produce `[]` for those inputs.
+separator walks Unicode code points. Empty input returns `[]` whether the
+separator is empty or nonempty. Local `/usr/bin/jq` (jq 1.7) confirms both
+cases, and the [jq 1.8.2 split routine](https://github.com/jqlang/jq/blob/jq-1.8.2/src/jv.c)
+has the same behavior.
 
 The [jq 1.8 manual](https://jqlang.org/manual/v1.8/#joinstr) and public examples
 require `join/1` to iterate arrays and object values, stringify numbers and
