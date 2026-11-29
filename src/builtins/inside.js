@@ -1,13 +1,12 @@
-// L45-inside (claim group G04-contains): the builtin inside(b). Its row is in DESIGN.md "Leaves". The seed's stub:
-// everything it registers throws this leaf's not-implemented JqError; the leaf's pull request replaces it whole.
+// L45-inside (claim group G04-contains): the builtin inside(b). Its row is in DESIGN.md "Leaves". jq-1.8.2
+// defines it as contains turned round (src/builtin.jq): the input is inside b where b contains the input.
 
-import { notImplemented } from '../core/errors.js';
 import { defineBuiltin } from '../core/registry.js';
+import { containsValue } from './contains.js';
 
-const LEAF = 'L45-inside';
-// A gen-form stub: it raises on its first step, before any argument runs, so no case passes on it vacuously.
-function* stub() {
-  yield notImplemented(LEAF);
+/** jq's inside: `input | inside(b)` is `b | contains(input)`. */
+function inside(input, arg) {
+  return containsValue(arg, input);
 }
 
-defineBuiltin({ name: 'inside', arity: 1, gen: stub });
+defineBuiltin({ name: 'inside', arity: 1, fn: inside });
