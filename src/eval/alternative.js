@@ -1,16 +1,15 @@
-// L21-alternative: the alternative operator `a // b` (DESIGN.md "Leaves"), after jq-1.8.2's `//`
-// (src/compile.c gen_definedor). `a // b` yields every output of `a` that is neither false nor null;
-// only when `a` yields no such output — it yields nothing, or only false and null — does `b` run, on
-// the same input, and its outputs are yielded instead. An error of `a` is NOT suppressed: it
-// propagates after the outputs `a` already yielded, and `b` never runs (probed on real jq 1.8.2:
-// `error("x") // 1` raises "x", `(.[] | if . == 2 then error("x") else . end) // 99` on [1,2,3]
-// yields 1 then raises; the `try` in jq.test's `try error(0) // 1` is what swallows the error, not
-// `//`). An error of `b` propagates the same way. `//` is right-associative at power 30, so `a // b
-// // c` is `a // (b // c)`, `1 + 2 // 3` is `(1 + 2) // 3`, and `a // b, c` is `(a // b), c`. Path
-// mode of `Alternative` is L27's, not this leaf's.
+// L21-alternative: the alternative operator `a // b` (DESIGN.md "Leaves"), jq-1.8.2's gen_definedor
+// (src/compile.c) as the manual's "Alternative" entry states it and as the binary behaves. `a // b` yields
+// every output of `a` that is neither false nor null, in `a`'s order; only when `a` yields no such output at
+// all -- an empty stream, or false and null only -- does it yield `b`'s outputs instead, on the same input.
+// `b` is lazy: it runs only once `a`'s stream is exhausted without a keeper, so `(1, 2) // error` never
+// raises. An error of `a` is not one of the outputs `//` drops: it propagates, after the outputs before it
+// (`(1, error) // 99` gives 1, then raises), and an error of `b` propagates the same way. A `break` crosses
+// the operator untouched, as it crosses `try`: nothing here catches anything.
 
 import { evaluate } from '../core/eval.js';
 import { defineNode, defineSyntax } from '../core/registry.js';
+import { truthy } from '../core/value.js';
 
 function parseAlternative(p, left, token) {
   return { kind: 'Alternative', left, right: p.parseRight(token) };
@@ -18,10 +17,10 @@ function parseAlternative(p, left, token) {
 
 function* evaluateAlternative(node, input, env) {
   let found = false;
-  for (const left of evaluate(node.left, input, env)) {
-    if (left !== false && left !== null) {
+  for (const value of evaluate(node.left, input, env)) {
+    if (truthy(value)) {
       found = true;
-      yield left;
+      yield value;
     }
   }
   if (!found) yield* evaluate(node.right, input, env);
