@@ -67,7 +67,13 @@ export function fromJS(x) {
   if (x === null || typeof x === 'boolean') return x;
   if (typeof x === 'number') return importNumber(x);
   if (typeof x === 'string') return wellFormed(x);
-  if (Array.isArray(x)) return noteContainer(Array.from(x, fromJS));
+  if (Array.isArray(x)) {
+    // A plain loop, not Array.from(x, fromJS): the mapping-callback form is measurably slower
+    // per element, and importing a large input array is on every run's critical path.
+    const out = new Array(x.length);
+    for (let i = 0; i < x.length; i += 1) out[i] = fromJS(x[i]);
+    return noteContainer(out);
+  }
   if (typeof x === 'object') {
     const out = newObject();
     for (const key of Object.keys(x)) out[wellFormed(key)] = fromJS(x[key]);

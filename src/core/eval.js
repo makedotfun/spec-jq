@@ -28,10 +28,27 @@ function evaluatorOf(kind) {
   return run;
 }
 
+// The registry is frozen once the modules have loaded (every define/refine runs at load time,
+// before the first evaluation), so the evaluator and the carrier flag of a kind can be resolved
+// once and reused on every later evaluation instead of two registry lookups per call. The cache
+// is keyed by kind (a few dozen entries), not by node: a compile-heavy run evaluates most node
+// objects only once, so a per-node cache would pay its bookkeeping without ever being reused.
+const kindInfoCache = new Map();
+
+function nodeInfo(node) {
+  let info = kindInfoCache.get(node.kind);
+  if (info === undefined) {
+    info = { run: evaluatorOf(node.kind), carries: carriesInput(node.kind) };
+    kindInfoCache.set(node.kind, info);
+  }
+  return info;
+}
+
 // The outputs of `node` as its evaluator yields them, its input plain unless its kind is an input carrier.
 function evaluateCarried(node, input, env) {
   if (node.kind === 'Carry') return evaluateCarried(node.body, input, env);
-  return evaluatorOf(node.kind)(node, carriesInput(node.kind) ? input : plain(input), env);
+  const info = nodeInfo(node);
+  return info.run(node, info.carries ? input : plain(input), env);
 }
 
 function* plainOutputs(outputs) {

@@ -64,8 +64,24 @@ function holdsLiteral(v) {
 export function noteContainer(container) {
   if (importer === null || container === null || typeof container !== 'object') return container;
   if (container instanceof LiteralNumber) return container;
-  const members = Array.isArray(container) ? container : Object.values(container);
-  if (members.some(holdsLiteral)) marked.add(container);
+  // Walk the members in place and stop at the first one that holds a literal: building an
+  // Object.values array (or a .some callback chain) for every container the program constructs
+  // costs more than the marking itself on container-heavy runs.
+  if (Array.isArray(container)) {
+    for (let i = 0; i < container.length; i += 1) {
+      if (holdsLiteral(container[i])) {
+        marked.add(container);
+        break;
+      }
+    }
+    return container;
+  }
+  for (const key of Object.keys(container)) {
+    if (holdsLiteral(container[key])) {
+      marked.add(container);
+      break;
+    }
+  }
   return container;
 }
 
