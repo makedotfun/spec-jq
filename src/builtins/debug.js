@@ -1,17 +1,29 @@
-// L80-debug: the builtins debug, debug(msgs) and stderr. jq() writes nothing anywhere, so each passes its input on
-// unchanged; debug(msgs) still runs msgs, and an error it raises is the program's. Its row is in DESIGN.md "Leaves".
-// The seed's stub: everything it registers throws this leaf's not-implemented JqError; the leaf's pull request
-// replaces it whole.
+// L80-debug: the builtins debug, debug(msgs) and stderr (DESIGN.md "Leaves"). jq() writes nothing anywhere — there is
+// no console in the public API — so each of the three passes its input on unchanged and the program's outputs are the
+// only effect a caller sees. debug(msgs) still evaluates msgs on the input, every output of it, for the effect that
+// evaluation has: an error msgs raises is the program's error and stops it before the input is passed on
+// (`debug(error("boom"))` fails with "boom"; checked against jq-1.8.2, which exits 5 there and prints nothing).
+//
+// debug and stderr differ only in what the binary writes to its stderr ("DEBUG: <value>" lines and the bare value);
+// with nothing written, both are the identity. `debug(empty)` passes the input on too, because msgs yielding nothing
+// raises nothing.
 
-import { notImplemented } from '../core/errors.js';
 import { defineBuiltin } from '../core/registry.js';
+import { evaluate } from '../core/eval.js';
 
-const LEAF = 'L80-debug';
-// A gen-form stub: it raises on its first step, before any argument runs, so no case passes on it vacuously.
-function* stub() {
-  yield notImplemented(LEAF);
+// Runs every output of the argument for its effects alone, then hands the input on once.
+function* debugMsg(input, args) {
+  if (args.length === 1) {
+    for (const ignored of evaluate(args[0].node, input, args[0].env)) void ignored;
+  }
+  yield input;
 }
 
-defineBuiltin({ name: 'debug', arity: 0, gen: stub });
-defineBuiltin({ name: 'debug', arity: 1, gen: stub });
-defineBuiltin({ name: 'stderr', arity: 0, gen: stub });
+// stderr has no argument form: nothing is written, so the input is passed on.
+function* identity(input) {
+  yield input;
+}
+
+defineBuiltin({ name: 'debug', arity: 0, gen: identity });
+defineBuiltin({ name: 'debug', arity: 1, gen: debugMsg });
+defineBuiltin({ name: 'stderr', arity: 0, gen: identity });
