@@ -2,8 +2,9 @@
 // "Leaves"). `[E]` gathers every output of E into one array; `{...}` builds an object entry by entry, the first
 // entry's outputs outermost and each key's outputs outermost within its entry, a later key replacing an earlier one
 // in place. A `(query)` key that folds to a constant that is not a string does not compile; any other non-string
-// key raises `Cannot use <type> (<value>) as object key` when it runs. Checked against the local jq-1.7 binary;
-// jq-1.8.2 is the reference and behaves the same here. No value is ever changed in place.
+// key raises `Cannot use <type> (<value>) as object key` when it runs. Checked against the jq-1.8.2
+// binary (the local jq 1.7 differs here: object values are Terms only there, and its `Cannot index` message
+// drops the key). No value is ever changed in place.
 
 import { JqCompileError, JqError } from '../core/errors.js';
 import { evaluate } from '../core/eval.js';
