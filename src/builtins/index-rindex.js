@@ -1,15 +1,10 @@
-// L47-index-rindex (claim group G05-indices): the builtins index(i) and rindex(i). Its row is in DESIGN.md "Leaves".
-// The seed's stub: everything it registers throws this leaf's not-implemented JqError; the leaf's pull request
-// replaces it whole.
+// L47-index-rindex (claim group G05-indices): the builtins index(i) and rindex(i). Its row is in DESIGN.md
+// "Leaves". jq 1.8.2's builtin.jq definitions through indices: the first and the last of `indices(i)`, or null
+// when there is none. The bodies are jq source, compiled once by L12-call with only builtins in scope, so `.[0]`
+// and `.[-1:]` are L06-access's indexing: a null result stays null, and a non-array result (an object indexed by
+// its key) raises exactly what indexing it raises.
 
-import { notImplemented } from '../core/errors.js';
 import { defineBuiltin } from '../core/registry.js';
 
-const LEAF = 'L47-index-rindex';
-// A gen-form stub: it raises on its first step, before any argument runs, so no case passes on it vacuously.
-function* stub() {
-  yield notImplemented(LEAF);
-}
-
-defineBuiltin({ name: 'index', arity: 1, gen: stub });
-defineBuiltin({ name: 'rindex', arity: 1, gen: stub });
+defineBuiltin({ name: 'index', arity: 1, params: ['$i'], body: 'indices($i) | .[0]' });
+defineBuiltin({ name: 'rindex', arity: 1, params: ['$i'], body: 'indices($i) | .[-1:][0]' });
