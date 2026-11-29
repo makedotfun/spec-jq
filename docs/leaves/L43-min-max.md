@@ -1,35 +1,23 @@
-# L43-min-max — min, max, min_by, max_by
+# L43-min-max — min, max, min_by(f) and max_by(f)
 
-Claim group G03-sorting. Parents: L11-compare, L12-call.
+`min` and `max` answer the least and greatest element of an array by jq's total order (L11-compare),
+or `null` of an empty array. `min_by(f)` and `max_by(f)` first take the keys `map([f])` — one array
+of f's outputs per element — and answer the element whose key is least or greatest, compared
+lexicographically. Ties keep the first element for `min` and the last for `max`: min updates only
+on a strictly smaller key, max on a greater-or-equal one. An element whose f yields nothing has
+the empty key `[]`, which is less than every non-empty key.
 
-## Builtins
-
-- `min/0`, `max/0`, `min_by/1`, `max_by/1` (`src/builtins/min-max.js`).
-
-## Semantics (jq 1.8.2)
-
-jq's `minmax_by` (`src/builtin.c` at tag `jq-1.8.2`) walks the input once, comparing
-by jq's total order (`compare`, L11):
-
-- `min` / `max` compare the elements themselves; `min_by(f)` / `max_by(f)` compare
-  the key of each element, the array of **all** outputs of `f` on that element
-  (`src/builtin.jq` defines them through `_min_by_impl` / `_max_by_impl` over
-  `map([f])`).
-- On ties, `min` keeps the **first** smallest element and `max` the **last**
-  largest: min replaces only on a strictly smaller key, max on a key greater than
-  or equal to the best so far. So `min_by(empty)` answers the first element and
-  `max_by(empty)` the last.
-- An empty array gives `null` for all four.
-- A comparison deeper than jq's limit raises `Comparison too deep`.
+Reference: jq-1.8.2 `src/builtin.c` `f_min`, `f_max`, `f_min_by_impl`, `f_max_by_impl` and
+`minmax_by`, `src/builtin.jq` `def min_by(f): _min_by_impl(map([f]));` (and `max_by` likewise).
 
 ## Errors
 
-- `min` / `max` on a non-array: `<type> (<input>) and <type> (<input>) cannot be iterated over`
-  (`typeError2` with the input twice), e.g. `1 | min` raises
-  `number (1) and number (1) cannot be iterated over`.
-- `min_by` / `max_by` on a value that is neither array nor object:
-  `Cannot iterate over <type> (<value>)`, the error of `.[]` inside `map([f])`,
-  before `f` runs.
-- `min_by` / `max_by` on an object: `f` first runs over the object's values, then
-  `<type> (<input>) and <type> (<keys>) cannot be iterated over` (`typeError2`).
-- An error of `f` on an element propagates.
+- `min` and `max` take the input as both values and keys, so a non-array fails as
+  `<type> (<value>) and <type> (<value>) cannot be iterated over`, with the input twice.
+- `min_by(f)` and `max_by(f)` first take the keys, so a non-iterable input fails there:
+  `Cannot iterate over <type> (<value>)`. An object input takes its values' keys, then fails as
+  `object (<value>) and array (<keys>) cannot be iterated over`.
+- A comparison past jq's depth raises `Comparison too deep`.
+
+The shared ordering work lives in `src/builtins/sort/sort-keys.js`, used by the whole G03-sorting
+group (L40, L41, L42, L43).

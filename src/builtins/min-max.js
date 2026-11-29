@@ -1,49 +1,52 @@
-// L43-min-max (claim group G03-sorting): the builtins min, max, min_by(f) and max_by(f). Its row is in DESIGN.md
-// "Leaves". jq's minmax_by (src/builtin.c at tag jq-1.8.2) walks the input once: min keeps the first smallest, max
-// the last largest, comparing by jq's total order; min_by and max_by compare f's outputs, all of them, as the key
-// (src/builtin.jq defines them through _min_by_impl/_max_by_impl over map([f])). An empty array gives null. A
-// non-array fails with jq's message; a _by on an object first runs f over the object's values, then fails because
-// the input is no array.
+// L43-min-max (claim group G03-sorting): the builtins min, max, min_by(f) and max_by(f). Its row
+// is in DESIGN.md "Leaves". jq-1.8.2 src/builtin.c f_min, f_max, f_min_by_impl, f_max_by_impl and
+// minmax_by with src/builtin.jq `def min_by(f): _min_by_impl(map([f]));` (and max_by likewise) are
+// the reference: min and max take the input as both values and keys; min_by and max_by first take
+// the keys `map([f])`, one array of f's outputs per element. An empty array answers null. Ties keep
+// the first element for min and the last for max.
 
-import { evaluate } from '../core/eval.js';
-import { JqError } from '../core/errors.js';
-import { dumpTrunc } from '../core/dump.js';
-import { typeError2 } from '../core/messages.js';
 import { defineBuiltin } from '../core/registry.js';
-import { isObject, typeOf } from '../core/value.js';
-import { compare } from '../eval/compare.js';
+import { checkMinmaxImpl, keysOf, minmaxBy } from './sort/sort-keys.js';
 
-/** The smallest (`takeMin`) or largest element of `values` by `keys[i]`; the first smallest, the last largest. */
-function extreme(values, keys, takeMin) {
-  let best = 0;
-  for (let i = 1; i < values.length; i += 1) {
-    const cmp = compare(keys[i], keys[best]);
-    if (takeMin ? cmp < 0 : cmp >= 0) best = i;
+function* minGen(input) {
+  checkMinmaxImpl(input, input);
+  if (input.length === 0) {
+    yield null;
+    return;
   }
-  return values[best];
+  yield minmaxBy(input, input, true);
 }
 
-function min(input) {
-  if (!Array.isArray(input)) throw typeError2(input, input, 'cannot be iterated over');
-  return input.length === 0 ? null : extreme(input, input, true);
+function* maxGen(input) {
+  checkMinmaxImpl(input, input);
+  if (input.length === 0) {
+    yield null;
+    return;
+  }
+  yield minmaxBy(input, input, false);
 }
 
-function max(input) {
-  if (!Array.isArray(input)) throw typeError2(input, input, 'cannot be iterated over');
-  return input.length === 0 ? null : extreme(input, input, false);
+function* minByGen(input, args) {
+  const keys = keysOf(input, args[0]);
+  checkMinmaxImpl(input, keys);
+  if (input.length === 0) {
+    yield null;
+    return;
+  }
+  yield minmaxBy(input, keys, true);
 }
 
-function* extremeBy(input, args, env, takeMin) {
-  const filter = args[0];
-  const walkable = Array.isArray(input) || isObject(input);
-  if (!walkable) throw new JqError(`Cannot iterate over ${typeOf(input)} (${dumpTrunc(input)})`);
-  const values = Array.isArray(input) ? input : Object.values(input);
-  const keys = values.map((value) => [...evaluate(filter.node, value, filter.env)]);
-  if (!Array.isArray(input)) throw typeError2(input, keys, 'cannot be iterated over');
-  yield values.length === 0 ? null : extreme(values, keys, takeMin);
+function* maxByGen(input, args) {
+  const keys = keysOf(input, args[0]);
+  checkMinmaxImpl(input, keys);
+  if (input.length === 0) {
+    yield null;
+    return;
+  }
+  yield minmaxBy(input, keys, false);
 }
 
-defineBuiltin({ name: 'min', arity: 0, fn: min });
-defineBuiltin({ name: 'max', arity: 0, fn: max });
-defineBuiltin({ name: 'min_by', arity: 1, gen: (input, args, env) => extremeBy(input, args, env, true) });
-defineBuiltin({ name: 'max_by', arity: 1, gen: (input, args, env) => extremeBy(input, args, env, false) });
+defineBuiltin({ name: 'min', arity: 0, gen: minGen });
+defineBuiltin({ name: 'max', arity: 0, gen: maxGen });
+defineBuiltin({ name: 'min_by', arity: 1, gen: minByGen });
+defineBuiltin({ name: 'max_by', arity: 1, gen: maxByGen });
