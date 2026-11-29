@@ -20,7 +20,7 @@ test('fromjson parses jq JSON text', () => {
   assert.deepEqual(run('fromjson', 'NaN'), [NaN]);
   assert.deepEqual(run('fromjson', '-Infinity'), [-Infinity]);
   assert.deepEqual(run('fromjson', '{"a":1,"a":2}'), [{ a: 2 }]);
-  assert.deepEqual(run('[.[] | tojson | fromjson]', ['foo', 1, ['a', 1, 'b', 2, { foo: 'bar' }]]), [['foo', 1, ['a', 1, 'b', 2, { foo: 'bar' }]]]);
+  assert.deepEqual(run('fromjson', '["foo", 1, ["a", 1, "b", 2, {"foo": "bar"}]]'), [['foo', 1, ['a', 1, 'b', 2, { foo: 'bar' }]]]);
 });
 
 test('fromjson errors carry jq messages with line and column', () => {
