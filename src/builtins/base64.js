@@ -9,7 +9,8 @@
 //              jq's replacement is one U+FFFD per sequence: a lead byte plus every continuation byte that follows
 //              it (up to the sequence's length) is one replacement, whether the sequence is cut short or its code
 //              point is overlong, a surrogate, or past U+10FFFF; a stray continuation byte, and a lead byte that
-//              starts no sequence (C0, C1, F5-FF), is one replacement each.
+//              starts no sequence (C0, C1, F5-FF), is one replacement each. A sequence the string ends on is one
+//              replacement over every byte left of it (jq's jvp_utf8_next: length > end - in).
 
 import { JqError } from '../core/errors.js';
 import { dumpTrunc } from '../core/dump.js';
@@ -73,6 +74,12 @@ function utf8Text(bytes) {
     if (need === 0) {
       out += REPLACEMENT;
       i += 1;
+      continue;
+    }
+    if (i + 1 + need > bytes.length) {
+      // The string ends before the sequence does: one replacement over all bytes left.
+      out += REPLACEMENT;
+      i = bytes.length;
       continue;
     }
     let seen = 0;
