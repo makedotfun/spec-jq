@@ -4,11 +4,11 @@
 import { dump } from '../core/dump.js';
 import { JqError } from '../core/errors.js';
 import { carried, evaluate } from '../core/eval.js';
-import { carryInput, enableLiterals, noteContainer, plain } from '../core/literal.js';
+import { LiteralNumber, carryInput, enableLiterals, noteContainer, plain } from '../core/literal.js';
 import { bindPatterns } from '../core/patterns.js';
 import { builtinOf, keysOf, refine } from '../core/registry.js';
 import { isObject } from '../core/value.js';
-import { indexValue } from '../eval/access.js';
+import { indexIdentityString, indexValue } from '../eval/access.js';
 import { renderText } from '../eval/basics.js';
 import { callDefinition } from '../eval/call.js';
 import { decimalText, literalFromText, literalOf, parseDecimal } from './literal-text/decimal.js';
@@ -17,6 +17,13 @@ export { parseDecimal, decimalText, literalOf };
 
 function importInputNumber(x) {
   if (!Number.isFinite(x)) return x;
+  // A safe integer's decimal text is exactly String(x): its double is exact, its digits need no
+  // rounding to 17 significant figures, and decNumber's to-scientific-string of a plain integer
+  // text is that same text. So build the literal directly and skip the serialize/parse/format
+  // round trip the general path pays for every input number.
+  if (Number.isSafeInteger(x)) {
+    return new LiteralNumber(x, Object.is(x, -0) ? '-0' : String(x));
+  }
   const text = Object.is(x, -0) ? '-0' : JSON.stringify(x);
   return literalOf(parseDecimal(text));
 }
@@ -79,6 +86,14 @@ refine('node', 'Bind', () => function* bindCarried(node, input, env) {
 });
 
 refine('node', 'Index', () => function* indexCarried(node, input, env) {
+  // Fast path for `.name` and `."name"`: the key is one literal string and the target is the
+  // identity, so the key evaluation yields exactly that string once and the target evaluation
+  // yields the input itself once. Go straight to indexValue on the input, with the same
+  // optional-error handling as the general path below.
+  if (node.target.kind === 'Identity' && node.key.kind === 'Literal' && typeof node.key.value === 'string') {
+    yield* indexIdentityString(node, input);
+    return;
+  }
   const targetNode = carried(node.target);
   for (const key of evaluate(node.key, input, env)) {
     for (const target of evaluate(targetNode, input, env)) {

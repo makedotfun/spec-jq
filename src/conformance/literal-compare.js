@@ -12,22 +12,37 @@ function hasAnyLiteral(val) {
   return isLiteral(val) || holdsLiterals(val);
 }
 
+// A LiteralNumber is frozen, so everything compareLiterals derives from its text is fixed for
+// the life of the object. Cache that derivation per object instead of re-parsing both operands'
+// decimal text on every comparison (a `select(.price > 100)` over a thousand records otherwise
+// re-parses the same two texts a thousand times).
+const decimalInfoCache = new WeakMap();
+
+function decimalInfo(literal) {
+  let info = decimalInfoCache.get(literal);
+  if (info === undefined) {
+    const parsed = parseDecimal(literal.text);
+    info = {
+      sign: parsed.sign,
+      zero: parsed.digits === '0',
+      adj: parsed.exponent + parsed.digits.length - 1,
+      norm: parsed.digits.replace(/0+$/, ''),
+    };
+    decimalInfoCache.set(literal, info);
+  }
+  return info;
+}
+
 function compareLiterals(left, right) {
-  const da = parseDecimal(left.text);
-  const db = parseDecimal(right.text);
-  const zeroA = da.digits === '0';
-  const zeroB = db.digits === '0';
-  if (zeroA && zeroB) return 0;
-  if (zeroA) return -db.sign;
-  if (zeroB) return da.sign;
+  const da = decimalInfo(left);
+  const db = decimalInfo(right);
+  if (da.zero && db.zero) return 0;
+  if (da.zero) return -db.sign;
+  if (db.zero) return da.sign;
   if (da.sign !== db.sign) return da.sign;
-  const adjA = da.exponent + da.digits.length - 1;
-  const adjB = db.exponent + db.digits.length - 1;
-  if (adjA !== adjB) return adjA < adjB ? -da.sign : da.sign;
-  const normA = da.digits.replace(/0+$/, '');
-  const normB = db.digits.replace(/0+$/, '');
-  if (normA === normB) return 0;
-  return normA < normB ? -da.sign : da.sign;
+  if (da.adj !== db.adj) return da.adj < db.adj ? -da.sign : da.sign;
+  if (da.norm === db.norm) return 0;
+  return da.norm < db.norm ? -da.sign : da.sign;
 }
 
 function literalEqual(a, b) {

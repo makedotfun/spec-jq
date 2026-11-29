@@ -98,6 +98,20 @@ export function sliceValue(value, from, to) {
   return indexValue(value, sliceKey(from, to));
 }
 
+/**
+ * The one output of an Index node whose target is the identity and whose key is a literal
+ * string (`.name`, `."name"`): the input indexed by that key, with the node's optional form
+ * dropping the indexing error the same way the general Index evaluation does. Shared by the
+ * wave-4 Index refinements, which both reach this case on their hot path.
+ */
+export function* indexIdentityString(node, input) {
+  try {
+    yield indexValue(input, node.key.value);
+  } catch (err) {
+    if (!(node.optional && err instanceof JqError)) throw err;
+  }
+}
+
 // The key jq's gen_slice_index builds for `.[from:to]`.
 function sliceKey(from, to) {
   const slice = newObject();
