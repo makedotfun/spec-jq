@@ -8,7 +8,7 @@ import { carryInput, holdsLiterals, isLiteral, plain } from '../core/literal.js'
 import { describe, typeError2 } from '../core/messages.js';
 import { operatorOf, refine } from '../core/registry.js';
 import { isObject, typeOf } from '../core/value.js';
-import { indexValue } from '../eval/access.js';
+import { indexIdentityString, indexValue } from '../eval/access.js';
 
 const ARITH_OPS = new Set(['+', '-', '*', '/', '%']);
 
@@ -63,6 +63,15 @@ function* indexWithLiteralKey(node, input, env, key) {
 
 carryInput('Index');
 refine('node', 'Index', (prev) => function* evalMessageIndex(node, input, env) {
+  // Fast path for `.name` / `."name"`: the key is a literal string (never a LiteralNumber, never
+  // a container holding literals), so the general path below would evaluate the key to this
+  // same string, rebuild the node with that key, and index the input with it. Do that directly.
+  // indexValue builds the "Cannot index" message from the plain string key, which is exactly
+  // the message this layer exists to preserve, and the optional form drops it the same way.
+  if (node.target.kind === 'Identity' && node.key.kind === 'Literal' && typeof node.key.value === 'string') {
+    yield* indexIdentityString(node, input);
+    return;
+  }
   const keyNode = carried(node.key);
   for (const key of evaluate(keyNode, input, env)) {
     if (!isLiteral(key) && !holdsLiterals(key)) {
