@@ -74,10 +74,17 @@ export function holdsLiterals(container) {
   return container !== null && typeof container === 'object' && marked.has(container);
 }
 
+function plainMember(member) {
+  if (member === null || typeof member !== 'object') return member;
+  if (member instanceof LiteralNumber) return member.value;
+  if (!marked.has(member)) return member;
+  return copies.get(member);
+}
+
 function plainCopy(container) {
-  if (Array.isArray(container)) return container.map(plain);
+  if (Array.isArray(container)) return container.map(plainMember);
   const out = Object.create(null);
-  for (const key of Object.keys(container)) out[key] = plain(container[key]);
+  for (const key of Object.keys(container)) out[key] = plainMember(container[key]);
   return out;
 }
 
@@ -87,12 +94,29 @@ export function plain(value) {
   if (value instanceof LiteralNumber) return value.value;
   if (!marked.has(value)) return value;
   let copy = copies.get(value);
-  if (copy === undefined) {
-    copy = plainCopy(value);
-    copies.set(value, copy);
-    origins.set(copy, value);
+  if (copy !== undefined) return copy;
+  // Every marked container reachable from `value`, parents before children; a parse may nest 10000 deep, far past
+  // what a recursive walk's stack holds, so the copies are built deepest-first with an explicit order.
+  const order = [value];
+  const seen = new Set([value]);
+  for (let i = 0; i < order.length; i += 1) {
+    const current = order[i];
+    for (const member of Array.isArray(current) ? current : Object.values(current)) {
+      const unbuilt = member !== null && typeof member === 'object' && !(member instanceof LiteralNumber);
+      if (unbuilt && marked.has(member) && copies.get(member) === undefined && !seen.has(member)) {
+        seen.add(member);
+        order.push(member);
+      }
+    }
   }
-  return copy;
+  for (let i = order.length - 1; i >= 0; i -= 1) {
+    const current = order[i];
+    if (copies.get(current) !== undefined) continue;
+    copy = plainCopy(current);
+    copies.set(current, copy);
+    origins.set(copy, current);
+  }
+  return copies.get(value);
 }
 
 /** What `value` is the same as, for path mode's identity: a literal's double, a plain copy's original, else itself. */

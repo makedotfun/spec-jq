@@ -38,11 +38,19 @@ function withQuote(fn, input) {
   }
 }
 
-// Every array and object the parse built, marked from its leaves up where it holds a literal.
+// Every array and object the parse built, marked from its leaves up where it holds a literal. Iterative: a parse
+// may nest 10000 deep (L49's depth limit), far past what a recursive walk's stack holds.
 function markParsed(value) {
   if (value === null || typeof value !== 'object' || isLiteral(value)) return value;
-  for (const member of Array.isArray(value) ? value : Object.values(value)) markParsed(member);
-  return noteContainer(value);
+  const order = [value];
+  for (let i = 0; i < order.length; i += 1) {
+    const current = order[i];
+    for (const member of Array.isArray(current) ? current : Object.values(current)) {
+      if (member !== null && typeof member === 'object' && !isLiteral(member)) order.push(member);
+    }
+  }
+  for (let i = order.length - 1; i >= 0; i -= 1) noteContainer(order[i]);
+  return value;
 }
 
 function readLiteral(text) {

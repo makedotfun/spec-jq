@@ -58,22 +58,57 @@ export function formatString(text) {
   return `${out}"`;
 }
 
-/** jq's compact JSON text of `value` (jq -c). */
+/** jq's compact JSON text of `value` (jq -c). Iterative: a value may nest 10000 deep (L49's depth limit), far past what a recursive walk's stack holds. */
 export function dump(value) {
-  if (value === null) return 'null';
-  switch (typeof value) {
-    case 'boolean':
-      return value ? 'true' : 'false';
-    case 'number':
-      return formatNumber(value);
-    case 'string':
-      return formatString(value);
-    default:
-      break;
+  const parts = [];
+  const stack = [{ v: value }];
+  while (stack.length > 0) {
+    const frame = stack.pop();
+    if (frame.text !== undefined) {
+      parts.push(frame.text);
+      continue;
+    }
+    const current = frame.v;
+    if (current === null) {
+      parts.push('null');
+      continue;
+    }
+    switch (typeof current) {
+      case 'boolean':
+        parts.push(current ? 'true' : 'false');
+        continue;
+      case 'number':
+        parts.push(formatNumber(current));
+        continue;
+      case 'string':
+        parts.push(formatString(current));
+        continue;
+      default:
+        break;
+    }
+    if (current instanceof LiteralNumber) {
+      parts.push(current.text);
+      continue;
+    }
+    if (Array.isArray(current)) {
+      stack.push({ text: ']' });
+      for (let i = current.length - 1; i >= 0; i -= 1) {
+        stack.push({ v: current[i] });
+        if (i > 0) stack.push({ text: ',' });
+      }
+      parts.push('[');
+      continue;
+    }
+    const keys = Object.keys(current);
+    stack.push({ text: '}' });
+    for (let i = keys.length - 1; i >= 0; i -= 1) {
+      stack.push({ v: current[keys[i]] });
+      stack.push({ text: `${formatString(keys[i])}:` });
+      if (i > 0) stack.push({ text: ',' });
+    }
+    parts.push('{');
   }
-  if (value instanceof LiteralNumber) return value.text;
-  if (Array.isArray(value)) return `[${value.map(dump).join(',')}]`;
-  return `{${Object.keys(value).map((k) => `${formatString(k)}:${dump(value[k])}`).join(',')}}`;
+  return parts.join('');
 }
 
 /** The number of bytes `ch`, one code point, takes in UTF-8. */
