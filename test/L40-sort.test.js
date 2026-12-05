@@ -38,6 +38,12 @@ test('sort_by keys on every output of f, stably', () => {
   assert.deepEqual(run('sort_by(.)', [[2], [1, 9], [1]]), [[[1], [1, 9], [2]]]);
   assert.deepEqual(run('sort_by(.a + .b)', [{ a: 1, b: 2 }, { a: 3, b: 0 }]), [[{ a: 1, b: 2 }, { a: 3, b: 0 }]]);
   assert.deepEqual(run('sort_by(.)', []), [[]]);
+  // keys holding NaN are a tie for stability, as in jq, though `nan < nan` is true; NaN sorts below every number
+  assert.deepEqual(
+    run('sort_by(.a)', [{ a: NaN, v: 0 }, { a: NaN, v: 1 }, { a: 1, v: 2 }, { a: NaN, v: 3 }]),
+    [[{ a: NaN, v: 0 }, { a: NaN, v: 1 }, { a: NaN, v: 3 }, { a: 1, v: 2 }]],
+  );
+  assert.deepEqual(run('sort', [NaN, 1, NaN, 0]), [[NaN, NaN, 0, 1]]);
 });
 
 test('errors, and the non-array cases', () => {
