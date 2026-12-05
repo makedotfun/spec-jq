@@ -19,10 +19,23 @@ function valuesOf(input) {
   throw new JqError(`Cannot iterate over ${typeOf(input)} (${dumpTrunc(input)})`);
 }
 
+// `compare` (L11) is a total order except that anything holding NaN is not equal to itself: `nan < nan` is true, so
+// `compare(a, b)` and `compare(b, a)` can both be negative. jq's sort breaks those ties by input order, like any
+// other tie, so the comparator handed to the sort reports no order rather than an inconsistent one.
+function keyCompare(a, b) {
+  const r = compare(a, b);
+  if (r === 0) return 0;
+  const reverse = compare(b, a);
+  if (reverse === 0) return r;
+  if (r < 0 && reverse < 0) return 0;
+  if (r > 0 && reverse > 0) return 0;
+  return r;
+}
+
 /** `values` in jq's order, by `keys[i]` for `values[i]`; ties keep their input order. */
 function sortedBy(values, keys) {
   const order = values.map((_, index) => index);
-  order.sort((a, b) => compare(keys[a], keys[b]) || a - b);
+  order.sort((a, b) => keyCompare(keys[a], keys[b]) || a - b);
   return order.map((index) => values[index]);
 }
 
