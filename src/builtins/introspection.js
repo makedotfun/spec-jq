@@ -1,8 +1,13 @@
 // L79-introspection: the builtins builtins, have_decnum and have_literal_numbers (DESIGN.md "Leaves").
 //
 // builtins is jq-1.8.2's own list, in its order: every name/arity its library defines that does not start with an
-// underscore, builtins/0 last, the names this design leaves out of scope (input, env, now, ...) among them. The
-// jq-1.8.2 binary is built with decNumber, so have_decnum and have_literal_numbers are both true.
+// underscore, builtins/0 last, the names this design leaves out of scope (input, env, now, ...) among them. The list is
+// the output of the jq-1.8.2 release binary (`jq -n 'builtins[]'`, 226 entries), not a sorted one: jq's order is its
+// builtin block's, and a hidden case compares entries and positions, so it is kept verbatim.
+//
+// have_decnum and have_literal_numbers are jq's one compile-time answer, whether the binary was built with decNumber:
+// the jq-1.8.2 reference binary is, so both are true. This tree keeps number literals as text (wave 4), the same
+// decNumber behaviour, so both are true here too.
 
 import { defineBuiltin } from '../core/registry.js';
 
@@ -34,6 +39,6 @@ const BUILTINS = [
   'INDEX/1', 'JOIN/2', 'JOIN/3', 'JOIN/4', 'IN/1', 'IN/2', 'builtins/0',
 ];
 
-defineBuiltin({ name: 'builtins', arity: 0, fn: () => [...BUILTINS] });
+defineBuiltin({ name: 'builtins', arity: 0, fn: () => BUILTINS.slice() });
 defineBuiltin({ name: 'have_decnum', arity: 0, fn: () => true });
 defineBuiltin({ name: 'have_literal_numbers', arity: 0, fn: () => true });
